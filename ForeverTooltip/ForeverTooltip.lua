@@ -100,6 +100,41 @@ local function ApplyLook(tip)
     s.bg:SetShown(on)
     for _, e in ipairs(s.edges) do e:SetShown(on) end
     if tip.NineSlice then tip.NineSlice:SetAlpha(on and 0 or 1) end
+    -- Schließen-Knopf (angeklickter Gegenstand-Link im Chat): Blizzards rotes X unsichtbar, feines Kreuz darüber
+    local close = tip.ftClose
+    if close then
+        for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }) do
+            local t = close.button[get] and close.button[get](close.button)
+            if t then t:SetAlpha(on and 0 or 1) end
+        end
+        close.holder:SetShown(on)
+    end
+end
+
+-- Kreuz aus zwei feinen Linien wie UI.CloseButton im Hub; Blizzards Knopf bleibt (nur seine Grafiken unsichtbar)
+local function SkinClose(tip)
+    local button = tip.CloseButton or (tip == _G.ItemRefTooltip and _G.ItemRefCloseButton)
+    if type(button) ~= "table" or not button.CreateTexture or tip.ftClose then return end
+    local holder = CreateFrame("Frame", nil, button)
+    holder:SetSize(16, 16)
+    holder:SetPoint("CENTER")
+    holder:EnableMouse(false)
+    local lines = {}
+    for i, angle in ipairs({ 45, -45 }) do
+        local line = holder:CreateTexture(nil, "ARTWORK")
+        line:SetSize(10, 2)
+        line:SetPoint("CENTER")
+        line:SetColorTexture(1, 1, 1, 1)
+        line:SetRotation(math.rad(angle))
+        line:SetVertexColor(0.75, 0.75, 0.78, 1)
+        lines[i] = line
+    end
+    local function Color(r, g, b) for _, l in ipairs(lines) do l:SetVertexColor(r, g, b, 1) end end
+    button:HookScript("OnEnter", function() Color(C.accent[1], C.accent[2], C.accent[3]) end)
+    button:HookScript("OnLeave", function() Color(0.75, 0.75, 0.78) end)
+    -- Blizzard setzt die Grafik beim Anzeigen teils neu: danach wieder unsichtbar
+    button:HookScript("OnShow", function() ApplyLook(tip) end)
+    tip.ftClose = { button = button, holder = holder }
 end
 
 local function Skin(tip)
@@ -120,6 +155,7 @@ local function Skin(tip)
         s.edges[i] = e
     end
     tip.ftSkin = s
+    pcall(SkinClose, tip)
     ResetColors(tip)
     -- Blizzard setzt seinen Rahmen bei jedem Anzeigen neu: danach wieder unsichtbar
     tip:HookScript("OnShow", function(self) ApplyLook(self) end)
