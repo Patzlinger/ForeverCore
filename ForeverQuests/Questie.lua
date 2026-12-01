@@ -342,8 +342,16 @@ local function RefreshQuestieIcons()
             local quest = Module("QuestieDB").GetQuest(focusQuestID)
             if quest then questieQuest:PopulateObjectiveNotes(quest) end
         end
-        questieQuest:ShowQuestIcons()
-        questieQuest:HideQuestIcons()
+        -- Questie 12.16 hat Show/HideQuestIcons in ein eigenes Modul MapIconVisibility verschoben (vorher an
+        -- QuestieQuest; Fehler "attempt to call a nil value" im Chat, 2026-12-01) – beide Wege, je nach Version
+        local visibility = type(questieQuest.ShowQuestIcons) ~= "function" and Module("MapIconVisibility") or nil
+        if visibility and type(visibility.ShowQuestIcons) == "function" then
+            visibility.ShowQuestIcons()
+            visibility.HideQuestIcons()
+        elseif type(questieQuest.ShowQuestIcons) == "function" then
+            questieQuest:ShowQuestIcons()
+            questieQuest:HideQuestIcons()
+        end
     end)
 end
 
