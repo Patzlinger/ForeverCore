@@ -843,6 +843,32 @@ local function ApplyBarColor(fp)
     if c then fp.bar:SetStatusBarColor(c[1], c[2], c[3]) end
 end
 
+-- Klassenfarbe einer Einheit als r, g, b (nil = keine). Im Schlachtfeld kann die Klasse "geheim" sein: vergleichen darf
+-- das Addon sie nicht, aber an Blizzards C_ClassColor weiterreichen – die (ebenfalls geheimen) Farbwerte nimmt die
+-- Leiste an. Mitschrift in ForeverPlatesDB._classProbe (nur Zähler, nur im Schlachtfeld).
+local function ClassRGB(fp)
+    local ok, _, class = pcall(UnitClass, fp.unit)
+    if not ok then return nil end
+    if ns.testMode == "pvp" and fp.testClass then class = fp.testClass end
+    local secret = IsSecret(class)
+    local got, r, g, b = false, nil, nil, nil
+    if secret or class then
+        got, r, g, b = pcall(function()
+            local col = C_ClassColor.GetClassColor(class)
+            return col.r, col.g, col.b
+        end)
+    end
+    local _, kind = IsInInstance()
+    if kind == "pvp" and type(_G.ForeverPlatesDB) == "table" then
+        local d = _G.ForeverPlatesDB
+        if type(d._classProbe) ~= "table" then d._classProbe = {} end
+        local key = (secret and "geheim" or class and "lesbar" or "leer") .. (got and "_ok" or "_ohneFarbe")
+        d._classProbe[key] = (d._classProbe[key] or 0) + 1
+        if not got and (secret or class) then d._classProbe.meldung = tostring(r) end
+    end
+    if got then return r, g, b end
+end
+
 local function CopyBlizzardColor(fp)
     local r, g, b = fp.hb:GetStatusBarColor()
     -- gegnerische Spieler (z. B. andere Fraktion): Klassenfarbe statt Blizzards Rot (Einstellung "enemyClassColor");
@@ -851,10 +877,8 @@ local function CopyBlizzardColor(fp)
     -- lesbar ist; sonst gilt Blizzards Klassenfarbe über die Einstellung ShowClassColorInNameplate, siehe FRIEND_CVARS)
     local exactClass = false
     if db.enemyClassColor and fp.enemy and (fp.isPlayer or fp.playerUnknown) and fp.unit then
-        local _, class = UnitClass(fp.unit)
-        if ns.testMode == "pvp" and fp.testClass then class = fp.testClass end
-        local col = Yes(class) and C_ClassColor and C_ClassColor.GetClassColor(class)
-        if col then r, g, b = col.r, col.g, col.b exactClass = true end
+        local cr, cg, cb = ClassRGB(fp)
+        if IsSecret(cr) or cr then r, g, b = cr, cg, cb exactClass = true end
     end
     -- Klassenfarben unverändert (die Originalfarben des Spiels, nicht abgedunkelt); nur Blizzards Reaktionsfarben
     -- (Rot/Gelb/Grün) werden zum Stil passend gedämpft
@@ -1110,11 +1134,9 @@ local function UpdateName(fp)
     if fp.isPlayer and UI.PlayerName then nm = UI.PlayerName(nm) end
     fp.name:SetText(nm)
     local r, g, b = 1, 1, 1
-    if fp.isPlayer then
-        local _, class = UnitClass(unit)
-        if ns.testMode == "pvp" and fp.testClass then class = fp.testClass end
-        local col = Yes(class) and C_ClassColor and C_ClassColor.GetClassColor(class)
-        if col then r, g, b = col.r, col.g, col.b end
+    if fp.isPlayer or fp.playerUnknown then
+        local cr, cg, cb = ClassRGB(fp)
+        if IsSecret(cr) or cr then r, g, b = cr, cg, cb end
     end
     fp.name:SetTextColor(r, g, b)
     local cls = UnitClassification and UnitClassification(unit)
