@@ -2,11 +2,12 @@
 
 ## Unreleased
 
+## 1.03 – 2026-12-05
+
+- ForeverFrames: the dispel border, type icons and aura icons on group/raid frames are now refreshed continuously, so a removed debuff should disappear **during combat**.
 - ForeverQuests: fixed the repeated chat message "Questie ... attempt to call a nil value" with Questie 12.16.
-
 - ForeverBars: the shaman totem bar should no longer jump to another spot during combat when Blizzard reapplies the Edit Mode layout.
-
-- ForeverTooltip: the close button of item tooltips opened from a chat link now uses the slim Forever cross instead of Blizzard's red X.
+- ForeverTooltip:the close button of item tooltips opened from a chat link now uses the slim Forever cross instead of Blizzard's red X.
 
 ## 1.02 – 2026-11-25
 
