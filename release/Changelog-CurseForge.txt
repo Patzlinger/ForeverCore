@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: the damage/heal-over-time prediction was often missing for the **opening cast** (e.g. Immolate on the pull) for the whole fight.
+- ForeverPlates: class colors on enemy plates in battlegrounds should now also work when the game hides the class from addons.
+
 ## 1.03 – 2026-12-05
 
 - ForeverFrames: the dispel border, type icons and aura icons on group/raid frames are now refreshed continuously, so a removed debuff should disappear **during combat**.

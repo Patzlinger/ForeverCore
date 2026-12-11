@@ -17,7 +17,7 @@
 -- Raster, Warteschlange "nach dem Kampf"), und die Funktionen frueher geladener Kopien werden auf
 -- die neueste umgeleitet – Addons, die sich bei einer aelteren Kopie angemeldet haben, gehen nicht verloren.
 local ADDON_NAME = ...
-local VERSION = 89
+local VERSION = 90
 local PREV = _G.ForeverHub
 if PREV and (PREV.version or 0) >= VERSION then return end
 
@@ -5433,7 +5433,7 @@ local function Track(guid, kind, spellID, info, expires)
     if not t then t = {} tracked[guid] = t end
     local k = t[kind]
     if not k then k = {} t[kind] = k end
-    k[spellID] = { amount = info.amount, seconds = info.seconds, expires = expires }
+    k[spellID] = { amount = info.amount, seconds = info.seconds, expires = expires, cast = GetTime() }
 end
 
 local overEvents = CreateFrame("Frame")
@@ -5453,6 +5453,7 @@ overEvents:SetScript("OnEvent", function(_, event, _, a, b, c)
                 if ok and not Secret(v) then cp = v end
             end
             pendingCast[b] = { target = a, spellID = c, cp = cp }
+            OverInfo(c) -- Beschreibung schon beim Wirkbeginn anfordern: beim ersten Mal ist sie oft noch nicht geladen
         end
     else -- Einheit, Zauber-GUID, Zauber-ID
         if not a or Secret(a) then return end
@@ -5538,19 +5539,25 @@ function ComputeOverTime(unit, kind)
         end
     end
     if guid then
-        if found then
-            tracked[guid] = tracked[guid] or {}
-            tracked[guid][kind] = fresh
-        elseif not (InCombatLockdown and InCombatLockdown()) then
-            if tracked[guid] then tracked[guid][kind] = nil end -- ausserhalb des Kampfes: keine Aura = nichts offen
-        else
-            local k = tracked[guid] and tracked[guid][kind]
-            if k then
-                for id, e in pairs(k) do
-                    if e.expires <= now then k[id] = nil
-                    else total = total + e.amount * math.min(1, (e.expires - now) / e.seconds) end
+        -- Gemerkte Zauber ohne sichtbare Aura: im Kampf gelten sie (Auren gesperrt). Außerhalb nur kurz nach dem Wirken –
+        -- beim Eröffnungszauber ist die Aura noch nicht da und der Kampf noch nicht begonnen; früher wurde der Eintrag
+        -- dann sofort gelöscht, und der erste DoT fehlte den ganzen Kampf.
+        local combat = InCombatLockdown and InCombatLockdown()
+        local k = tracked[guid] and tracked[guid][kind]
+        if k then
+            for id, e in pairs(k) do
+                local recent = e.cast and now - e.cast < 2
+                if not fresh[id] and e.expires > now and (recent or (combat and not found)) then
+                    total = total + e.amount * math.min(1, (e.expires - now) / e.seconds)
+                    fresh[id] = e
                 end
             end
+        end
+        if found or next(fresh) then
+            tracked[guid] = tracked[guid] or {}
+            tracked[guid][kind] = fresh
+        elseif tracked[guid] then
+            tracked[guid][kind] = nil
         end
     end
     return total
