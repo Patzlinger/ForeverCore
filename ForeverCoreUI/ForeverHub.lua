@@ -17,7 +17,7 @@
 -- Raster, Warteschlange "nach dem Kampf"), und die Funktionen frueher geladener Kopien werden auf
 -- die neueste umgeleitet – Addons, die sich bei einer aelteren Kopie angemeldet haben, gehen nicht verloren.
 local ADDON_NAME = ...
-local VERSION = 90
+local VERSION = 91
 local PREV = _G.ForeverHub
 if PREV and (PREV.version or 0) >= VERSION then return end
 
@@ -5436,6 +5436,26 @@ local function Track(guid, kind, spellID, info, expires)
     k[spellID] = { amount = info.amount, seconds = info.seconds, expires = expires, cast = GetTime() }
 end
 
+UI.OverWait = {} -- gewirkte DoTs, die auf ihre Bestätigung warten (bzw. noch widerrufen werden können)
+function UI.OverConfirm(guid)
+    local now, changed = GetTime(), false
+    for _, w in pairs(UI.OverWait) do
+        if w.guid == guid and not w.done and now - w.at < 3 then
+            w.done, changed = true, true
+            Track(guid, "damage", w.spellID, { amount = w.amount, seconds = w.seconds }, w.expires)
+            UI.OverCount("bestaetigt")
+        end
+    end
+    if changed then NotifyOver() end
+end
+-- Zähler in ForeverHubDB.dotProbe (Fehlersuche: was meldet das Spiel bei Treffer bzw. Widerstehen?)
+function UI.OverCount(key)
+    if type(_G.ForeverHubDB) ~= "table" then return end
+    local t = _G.ForeverHubDB.dotProbe or {}
+    _G.ForeverHubDB.dotProbe = t
+    t[key] = (t[key] or 0) + 1
+end
+
 local overEvents = CreateFrame("Frame")
 overEvents:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
 overEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
@@ -5469,8 +5489,16 @@ overEvents:SetScript("OnEvent", function(_, event, _, a, b, c)
         local amount, seconds = UI.OverTier.For(info, p.cp)
         -- (Zauber mit Combopunkt-Stufen ersetzen den alten Effekt ganz: kein Übertrag der Restdauer)
         local carry = (not info.tiers and old and old.expires > now) and math.min(old.expires - now, seconds * 0.3) or 0
-        Track(guid, info.kind, p.spellID, { amount = amount, seconds = seconds }, now + seconds + carry)
-        NotifyOver()
+        if info.kind == "heal" then -- Heilung kann nicht verfehlen
+            Track(guid, info.kind, p.spellID, { amount = amount, seconds = seconds }, now + seconds + carry)
+            NotifyOver()
+        else
+            -- Schaden: "gewirkt" kommt auch bei Widerstehen/Verfehlen. Erst zählen, wenn sich die Auren des Ziels ändern.
+            UI.OverWait[guid .. "|" .. p.spellID] = { guid = guid, spellID = p.spellID, amount = amount,
+                seconds = seconds, expires = now + seconds + carry, at = now, old = old }
+            local seen = UI.OverAuraSeen
+            if seen and seen.guid == guid and now - seen.at < 0.1 then UI.OverConfirm(guid) end
+        end
     end
 end)
 
@@ -5492,6 +5520,51 @@ local function GuidOf(unit)
         end
     end
     return plateGuids[unit]
+end
+
+-- Bestätigen bzw. verwerfen der wartenden DoTs: Aura-Änderung am Ziel = angekommen; "Widerstanden/Immun/…" = nicht.
+-- "Verfehlt" mit Schulenmaske 1 ist ein Nahkampfschlag (z. B. des Begleiters) und zählt nicht.
+do
+    local MISSED = { RESIST = true, IMMUNE = true, EVADE = true, REFLECT = true, DEFLECT = true, MISS = true }
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("UNIT_AURA")
+    f:RegisterEvent("UNIT_COMBAT")
+    f:SetScript("OnEvent", function(_, event, unit, action, _, _, school)
+        if type(unit) ~= "string" or Secret(unit) then return end
+        local now = GetTime()
+        if event == "UNIT_AURA" then
+            if unit == "target" then
+                local g = UnitGuid(unit)
+                if g then UI.OverAuraSeen = { guid = g, at = now } end
+            end
+        end
+        if not next(UI.OverWait) then return end
+        for key, w in pairs(UI.OverWait) do
+            if now - w.at >= 3 then
+                if not w.done then UI.OverCount("ohneBestaetigung") end
+                UI.OverWait[key] = nil
+            end
+        end
+        if not next(UI.OverWait) then return end
+        local guid = GuidOf(unit)
+        if not guid then return end
+        if event == "UNIT_AURA" then
+            UI.OverConfirm(guid)
+            return
+        end
+        if Secret(action, school) then UI.OverCount("kampfmeldungGesperrt") return end
+        if not MISSED[action] or (action == "MISS" and school == 1) then return end
+        for key, w in pairs(UI.OverWait) do
+            if w.guid == guid and now - w.at < 1.5 then
+                UI.OverWait[key] = nil
+                UI.OverCount("verworfen_" .. action)
+                local k = w.done and tracked[guid] and tracked[guid].damage
+                if k then k[w.spellID] = w.old end -- schon gezählt: zurück zum vorherigen Stand
+                wipe(overCache)
+                NotifyOver()
+            end
+        end
+    end)
 end
 
 do

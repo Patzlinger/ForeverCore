@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed: the damage-over-time prediction appeared even when the spell was resisted or missed.** A DoT is now only counted once the target's auras actually change, and discarded on resist/immune/evade.
 - Fixed: the damage/heal-over-time prediction was often missing for the **opening cast** (e.g. Immolate on the pull) for the whole fight.
 - ForeverPlates: class colors on enemy plates in battlegrounds should now also work when the game hides the class from addons.
 
